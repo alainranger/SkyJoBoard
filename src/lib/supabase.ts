@@ -30,13 +30,21 @@ interface Database {
   };
 }
 
+let supabaseClient: SupabaseClient<Database> | null | undefined;
+
 export function createSupabaseClient(): SupabaseClient<Database> | null {
+  if (supabaseClient !== undefined) {
+    return supabaseClient;
+  }
+
   const url = env.PUBLIC_SUPABASE_URL;
   const anonKey = env.PUBLIC_SUPABASE_ANON_KEY;
 
   if (!url || !anonKey) {
+    supabaseClient = null;
     return null;
   }
 
-  return createClient<Database>(url, anonKey);
+  supabaseClient = createClient<Database>(url, anonKey);
+  return supabaseClient;
 }

@@ -28,12 +28,8 @@
   let history = $state<GameHistoryEntry[]>([]);
   let supabase = $state<SupabaseClient | null>(null);
   let currentUser = $state<User | null>(null);
-  let authMode = $state<"signIn" | "signUp">("signIn");
-  let email = $state("");
-  let password = $state("");
-  let authBusy = $state(false);
-  let authError = $state("");
-  let statusMessage = $state("");
+  let pageError = $state("");
+  let pageStatus = $state("");
   let roundMessage = $state("");
 
   let totals = $derived(getTotals(players));
@@ -71,7 +67,7 @@
       .then(async ({ data, error }) => {
         if (cancelled) return;
         if (error) {
-          authError = `Impossible de vérifier la session : ${error.message}`;
+          pageError = `Impossible de vérifier la session : ${error.message}`;
           return;
         }
 
@@ -82,7 +78,7 @@
       })
       .catch((error: unknown) => {
         if (!cancelled) {
-          authError = `Impossible de vérifier la session : ${errorMessage(error)}`;
+          pageError = `Impossible de vérifier la session : ${errorMessage(error)}`;
         }
       });
 
@@ -109,18 +105,18 @@
   }
 
   function endRound() {
-    authError = "";
-    statusMessage = "";
+    pageError = "";
+    pageStatus = "";
     roundMessage = "";
 
     if (!allScoresEntered) {
-      authError =
+      pageError =
         "Saisissez un score entier pour chaque joueur avant de terminer la manche.";
       return;
     }
 
     if (finisherIndex === -1) {
-      authError = "Sélectionnez le joueur qui a terminé cette manche.";
+      pageError = "Sélectionnez le joueur qui a terminé cette manche.";
       return;
     }
 
@@ -163,11 +159,11 @@
 
     const score = Number(value);
     if (!Number.isSafeInteger(score)) {
-      authError = "Les scores doivent être des nombres entiers.";
+      pageError = "Les scores doivent être des nombres entiers.";
       return;
     }
 
-    authError = "";
+    pageError = "";
     players[playerIndex].scores[currentRound] = score;
   }
 
@@ -186,8 +182,8 @@
     winnerNames = [];
     doubledPlayerName = null;
     finisherIndex = -1;
-    authError = "";
-    statusMessage = "";
+    pageError = "";
+    pageStatus = "";
     roundMessage = "";
   }
 
@@ -230,14 +226,14 @@
         });
 
         if (error) {
-          authError = `La partie est terminée, mais sa sauvegarde Supabase a échoué : ${error.message}`;
+          pageError = `La partie est terminée, mais sa sauvegarde Supabase a échoué : ${error.message}`;
           return;
         }
 
         history = [game, ...history];
-        statusMessage = "Partie enregistrée dans votre historique.";
+        pageStatus = "Partie enregistrée dans votre historique.";
       } catch (error) {
-        authError = `La partie est terminée, mais sa sauvegarde Supabase a échoué : ${errorMessage(error)}`;
+        pageError = `La partie est terminée, mais sa sauvegarde Supabase a échoué : ${errorMessage(error)}`;
       }
       return;
     }
@@ -246,73 +242,10 @@
       const updatedHistory = [game, ...history];
       localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(updatedHistory));
       history = updatedHistory;
-      statusMessage =
+      pageStatus =
         "Partie enregistrée dans l'historique local de ce navigateur.";
     } catch (error) {
-      authError = `La partie est terminée, mais l'historique local n'a pas pu être sauvegardé : ${errorMessage(error)}`;
-    }
-  }
-
-  async function submitAuth(event: SubmitEvent) {
-    event.preventDefault();
-    if (!supabase) return;
-
-    authBusy = true;
-    authError = "";
-    statusMessage = "";
-
-    try {
-      if (authMode === "signUp") {
-        const { data, error } = await supabase.auth.signUp({
-          email,
-          password,
-        });
-        if (error) throw error;
-
-        if (data.session) {
-          currentUser = data.session.user;
-          await loadCloudHistory(supabase, data.session.user.id);
-        } else {
-          statusMessage =
-            "Compte créé. Confirmez votre adresse courriel à partir du message reçu.";
-        }
-      } else {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
-        if (error) throw error;
-
-        currentUser = data.user;
-        await loadCloudHistory(supabase, data.user.id);
-        statusMessage = "Connexion réussie.";
-      }
-
-      password = "";
-    } catch (error) {
-      authError = `Échec de l'authentification : ${errorMessage(error)}`;
-    } finally {
-      authBusy = false;
-    }
-  }
-
-  async function signOut() {
-    if (!supabase) return;
-
-    authBusy = true;
-    authError = "";
-    statusMessage = "";
-    try {
-      const { error } = await supabase.auth.signOut();
-      if (error) throw error;
-
-      currentUser = null;
-      loadLocalHistory();
-      statusMessage = "Vous êtes déconnecté.";
-    } catch (error) {
-      authError = `Échec de la déconnexion : ${errorMessage(error)}`;
-    } finally {
-      authBusy = false;
+      pageError = `La partie est terminée, mais l'historique local n'a pas pu être sauvegardé : ${errorMessage(error)}`;
     }
   }
 
@@ -326,7 +259,7 @@
       .order("finished_at", { ascending: false });
 
     if (error) {
-      authError = `Impossible de charger l'historique Supabase : ${error.message}`;
+      pageError = `Impossible de charger l'historique Supabase : ${error.message}`;
       return;
     }
 
@@ -345,7 +278,7 @@
     try {
       history = parseHistory(localStorage.getItem(HISTORY_STORAGE_KEY));
     } catch (error) {
-      authError = `Impossible de lire l'historique local : ${errorMessage(error)}`;
+      pageError = `Impossible de lire l'historique local : ${errorMessage(error)}`;
     }
   }
 
@@ -403,76 +336,17 @@
 </script>
 
 <main class={["container", { "game-over": gameOver }]}>
-  <header class="header">
+  <header class="header text-center">
     <h1>📋 Feuille de pointage SkyJo</h1>
     <p>Suivez vos parties comme un pro !</p>
   </header>
 
-  <section class="account-section" aria-labelledby="account-title">
-    <div class="section-heading">
-      <h2 id="account-title">Compte et historique</h2>
-      {#if currentUser}
-        <p>Connecté : {currentUser.email}</p>
-      {/if}
-    </div>
-
-    {#if supabase && !currentUser}
-      <form class="auth-form" onsubmit={submitAuth}>
-        <label>
-          Adresse courriel
-          <input
-            type="email"
-            bind:value={email}
-            autocomplete="email"
-            required
-          />
-        </label>
-        <label>
-          Mot de passe
-          <input
-            type="password"
-            bind:value={password}
-            autocomplete={authMode === "signUp"
-              ? "new-password"
-              : "current-password"}
-            minlength="6"
-            required
-          />
-        </label>
-        <button class="btn btn-primary" type="submit" disabled={authBusy}>
-          {authBusy
-            ? "Veuillez patienter…"
-            : authMode === "signUp"
-              ? "Créer un compte"
-              : "Se connecter"}
-        </button>
-      </form>
-      <button
-        class="text-button"
-        type="button"
-        onclick={() => (authMode = authMode === "signUp" ? "signIn" : "signUp")}
-        disabled={authBusy}
-      >
-        {authMode === "signUp" ? "J'ai déjà un compte" : "Créer un compte"}
-      </button>
-    {:else if currentUser}
-      <button class="btn btn-secondary" onclick={signOut} disabled={authBusy}>
-        Se déconnecter
-      </button>
-    {:else}
-      <p class="muted">
-        Supabase n'est pas configuré. La partie et son historique restent
-        disponibles localement dans ce navigateur.
-      </p>
-    {/if}
-
-    {#if authError}
-      <p class="message message-error" role="alert">{authError}</p>
-    {/if}
-    {#if statusMessage}
-      <p class="message" role="status">{statusMessage}</p>
-    {/if}
-  </section>
+  {#if pageError}
+    <p class="message message-error" role="alert">{pageError}</p>
+  {/if}
+  {#if pageStatus}
+    <p class="message" role="status">{pageStatus}</p>
+  {/if}
 
   <div class="controls">
     <button
@@ -663,7 +537,6 @@
   .header {
     padding: 20px;
     color: white;
-    text-align: center;
     background: linear-gradient(135deg, #4caf50, #45a049);
   }
 
@@ -673,21 +546,16 @@
     text-shadow: 0 2px 4px rgb(0 0 0 / 30%);
   }
 
-  .account-section,
   .history-section {
     padding: 18px 20px;
     border-bottom: 1px solid #e9ecef;
   }
 
-  .section-heading,
-  .auth-form {
+  .section-heading {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-  }
-
-  .section-heading {
     margin-bottom: 12px;
   }
 
@@ -696,37 +564,12 @@
     font-size: 1.15em;
   }
 
-  .auth-form {
-    align-items: end;
-    flex-wrap: wrap;
-  }
-
-  .auth-form label {
-    display: grid;
-    flex: 1 1 180px;
-    gap: 5px;
-    font-size: 0.9em;
-    font-weight: 600;
-  }
-
-  .auth-form input,
   .finisher-control select {
     min-height: 40px;
     padding: 8px 10px;
     border: 1px solid #ced4da;
     border-radius: 6px;
     font: inherit;
-  }
-
-  .text-button {
-    margin-top: 10px;
-    padding: 0;
-    border: 0;
-    color: #007bff;
-    font: inherit;
-    text-decoration: underline;
-    background: none;
-    cursor: pointer;
   }
 
   .controls {
@@ -755,8 +598,7 @@
     box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
   }
 
-  .btn:disabled,
-  .text-button:disabled {
+  .btn:disabled {
     opacity: 0.55;
     cursor: not-allowed;
   }
@@ -873,7 +715,6 @@
   }
 
   .score-input:focus,
-  .auth-form input:focus,
   .finisher-control select:focus {
     outline: 2px solid #ffc107;
     outline-offset: 1px;
@@ -1000,7 +841,6 @@
       font-size: 1.8em;
     }
 
-    .auth-form,
     .controls {
       flex-direction: column;
       align-items: stretch;

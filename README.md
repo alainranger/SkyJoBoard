@@ -3,6 +3,10 @@
 Application SvelteKit pour suivre les parties de SkyJo, créer un compte et retrouver
 l'historique des parties terminées.
 
+L'authentification est disponible sur `/login`, la création de compte sur
+`/register`, la réinitialisation de mot de passe sur `/forgot-password` et le
+compte connecté sur `/account`.
+
 ## Développement local
 
 ```sh
