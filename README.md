@@ -1,42 +1,69 @@
-# Tableau de pointage pour le jeu SkyJo
+# Feuille de pointage SkyJo
 
-Créer en collaboration avec [Claude](https://claude.ai/).  
+Application SvelteKit pour suivre les parties de SkyJo, créer un compte et retrouver
+l'historique des parties terminées.
 
-## sv
+L'authentification est disponible sur `/login`, la création de compte sur
+`/register`, la réinitialisation de mot de passe sur `/forgot-password` et le
+compte connecté sur `/account`.
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
-
-## Creating a project
-
-If you're seeing this, you've probably already done this step. Congrats!
-
-```sh
-# create a new project in the current directory
-npx sv create
-
-# create a new project in my-app
-npx sv create my-app
-```
-
-## Developing
-
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
+## Développement local
 
 ```sh
+npm ci
+npm run prepare
 npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
 ```
 
-## Building
+Sans configuration Supabase, l'application reste utilisable en mode local et garde
+l'historique des parties terminées dans le navigateur.
 
-To create a production version of your app:
+### Supabase local (authentification et historique cloud)
+
+Docker doit être démarré. Dans un terminal :
 
 ```sh
+npx supabase start
+npx supabase status -o env
+```
+
+Copiez la valeur `ANON_KEY` affichée dans `.env.local` (ce fichier est ignoré par
+Git) :
+
+```env
+PUBLIC_SUPABASE_URL=http://127.0.0.1:54321
+PUBLIC_SUPABASE_ANON_KEY=<valeur ANON_KEY locale>
+```
+
+La migration `supabase/migrations/20261227000000_create_game_history.sql` crée la
+table de l'historique et ses politiques RLS. Pour réinitialiser la base locale et
+appliquer les migrations :
+
+```sh
+npx supabase db reset
+```
+
+Si le démarrage échoue après un changement de configuration, arrêtez les services
+locaux puis redémarrez-les :
+
+```sh
+npx supabase stop
+npx supabase start
+```
+
+Redémarrez `npm run dev` après avoir modifié `.env.local`. Les courriels de
+confirmation d'inscription en local sont consultables dans l'interface de test
+des courriels à <http://127.0.0.1:54324>.
+
+L'historique cloud est privé par utilisateur grâce à la sécurité au niveau des
+lignes (RLS). Seule la clé anon publique est utilisée dans l'application ; ne
+mettez jamais la clé `service_role` dans une variable `PUBLIC_`.
+
+## Vérification
+
+```sh
+npm run check
+npm run test
+npm run lint
 npm run build
 ```
-
-You can preview the production build with `npm run preview`.
-
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
