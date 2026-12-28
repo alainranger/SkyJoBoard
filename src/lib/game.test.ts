@@ -1,5 +1,54 @@
 import { describe, expect, it } from "vitest";
-import { finishRound, getTotals, type Player } from "./game";
+import {
+  finishRound,
+  getTotals,
+  parseActiveGameSnapshot,
+  type Player,
+} from "./game";
+
+describe("parseActiveGameSnapshot", () => {
+  it("returns null when no active game has been saved", () => {
+    expect(parseActiveGameSnapshot(null)).toBeNull();
+  });
+
+  it("restores a valid active game", () => {
+    const snapshot = {
+      version: 1,
+      players: [
+        { name: "Ari", scores: [12, null] },
+        { name: "Bo", scores: [18, 7] },
+      ],
+      rounds: 2,
+      currentRound: 1,
+      finisherIndex: 1,
+    };
+
+    expect(parseActiveGameSnapshot(JSON.stringify(snapshot))).toEqual({
+      players: snapshot.players,
+      rounds: 2,
+      currentRound: 1,
+      finisherIndex: 1,
+    });
+  });
+
+  it("rejects malformed or inconsistent game data", () => {
+    expect(() => parseActiveGameSnapshot("{")).toThrow();
+    expect(() =>
+      parseActiveGameSnapshot(
+        JSON.stringify({
+          version: 1,
+          players: [
+            { name: "Ari", scores: [12] },
+            { name: "Bo", scores: [] },
+          ],
+          rounds: 1,
+          currentRound: 0,
+          finisherIndex: -1,
+        }),
+      ),
+    ).toThrow("Les données de la partie en cours ne sont pas valides.");
+  });
+});
 
 describe("finishRound", () => {
   it("doubles the finisher's score when another player has a lower score", () => {

@@ -18,6 +18,25 @@ npm run dev
 Sans configuration Supabase, l'application reste utilisable en mode local et garde
 l'historique des parties terminées dans le navigateur.
 
+### Tester sur un appareil externe avec ngrok
+
+Installez et authentifiez ngrok, puis ouvrez deux terminaux à la racine du projet.
+Dans le premier, démarrez le tunnel :
+
+```sh
+ngrok http 5173
+```
+
+Dans le second, démarrez l'application avec :
+
+```sh
+npm run dev:ngrok
+```
+
+Ce script récupère l'URL HTTPS du tunnel et l'ajoute à `.env.local` pour que
+Vite l'autorise. Ouvrez ensuite l'URL HTTPS affichée par ngrok sur votre
+téléphone ou tablette. Gardez les deux terminaux ouverts pendant le test.
+
 ### Supabase local (authentification et historique cloud)
 
 Docker doit être démarré. Dans un terminal :

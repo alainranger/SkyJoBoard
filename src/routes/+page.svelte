@@ -6,6 +6,7 @@
     getTotals,
     MAX_PLAYERS,
     MIN_PLAYERS,
+    parseActiveGameSnapshot,
     type GameHistoryEntry,
     type GamePlayerSummary,
     type Player,
@@ -14,14 +15,16 @@
   import type { SupabaseClient } from "@supabase/supabase-js";
 
   const HISTORY_STORAGE_KEY = "skyjo-game-history";
+  const ACTIVE_GAME_STORAGE_KEY = "skyjo-active-game";
 
-  let players = $state<Player[]>([
-    { name: "Joueur 1", scores: [null] },
-    { name: "Joueur 2", scores: [null] },
-  ]);
-  let rounds = $state(1);
+  let players = $state<Player[]>([]);
+  let draftPlayerNames = $state(["", ""]);
+  let startDialog: HTMLDialogElement | undefined;
+  let mainElement: HTMLElement | undefined;
+  let rounds = $state(0);
   let currentRound = $state(0);
   let gameOver = $state(false);
+  let activeGamePersistenceReady = $state(false);
   let winnerNames = $state<string[]>([]);
   let doubledPlayerName = $state<string | null>(null);
   let finisherIndex = $state(-1);
@@ -31,10 +34,13 @@
   let pageError = $state("");
   let pageStatus = $state("");
   let roundMessage = $state("");
+  let startGameError = $state("");
+  let isFullscreen = $state(false);
 
   let totals = $derived(getTotals(players));
   let allScoresEntered = $derived(
-    players.every((player) => player.scores[currentRound] !== null),
+    players.length > 0 &&
+      players.every((player) => player.scores[currentRound] !== null),
   );
   let leader = $derived(
     totals.reduce(
@@ -47,6 +53,7 @@
   );
 
   onMount(() => {
+    activeGamePersistenceReady = loadActiveGame();
     loadLocalHistory();
     const client = createSupabaseClient();
     supabase = client;
@@ -94,6 +101,7 @@
       name: `Joueur ${players.length + 1}`,
       scores: new Array(rounds).fill(null),
     });
+    persistActiveGame();
   }
 
   function removePlayer() {
@@ -102,6 +110,7 @@
     if (finisherIndex >= players.length) {
       finisherIndex = -1;
     }
+    persistActiveGame();
   }
 
   function endRound() {
@@ -132,6 +141,7 @@
         roundMessage = `Le score positif de ${result.players[result.doubledPlayerIndex].name} a été doublé pour cette manche.`;
       }
       finisherIndex = -1;
+      persistActiveGame();
       return;
     }
 
@@ -142,18 +152,27 @@
       result.doubledPlayerIndex === null
         ? null
         : players[result.doubledPlayerIndex].name;
+    persistActiveGame();
     void saveGame(
       createHistoryEntry(result.players, result.totals, finisherIndex),
     );
   }
 
   function updatePlayerName(playerIndex: number, name: string) {
-    players[playerIndex].name = name.trim() || `Joueur ${playerIndex + 1}`;
+    players[playerIndex].name = name;
+    persistActiveGame();
+  }
+
+  function normalizePlayerName(playerIndex: number) {
+    players[playerIndex].name =
+      players[playerIndex].name.trim() || `Joueur ${playerIndex + 1}`;
+    persistActiveGame();
   }
 
   function updateScore(playerIndex: number, value: string) {
     if (value.trim() === "") {
       players[playerIndex].scores[currentRound] = null;
+      persistActiveGame();
       return;
     }
 
@@ -165,17 +184,73 @@
 
     pageError = "";
     players[playerIndex].scores[currentRound] = score;
+    persistActiveGame();
   }
 
-  function resetGame() {
-    if (!confirm("Êtes-vous sûr de vouloir commencer une nouvelle partie ?")) {
+  function updateFinisher(value: string) {
+    const index = Number(value);
+    if (!Number.isSafeInteger(index) || index < -1 || index >= players.length) {
+      pageError = "Sélectionnez le joueur qui a terminé cette manche.";
       return;
     }
 
-    players = [
-      { name: "Joueur 1", scores: [null] },
-      { name: "Joueur 2", scores: [null] },
-    ];
+    finisherIndex = index;
+    persistActiveGame();
+  }
+
+  function openNewGameDialog() {
+    if (!startDialog) {
+      pageError = "La fenêtre de démarrage n'est pas disponible.";
+      return;
+    }
+
+    draftPlayerNames =
+      players.length > 0 ? players.map((player) => player.name) : ["", ""];
+    startGameError = "";
+    if (!startDialog.open) {
+      startDialog.showModal();
+    }
+  }
+
+  function closeNewGameDialog() {
+    if (!startDialog) {
+      pageError = "La fenêtre de démarrage n'est pas disponible.";
+      return;
+    }
+
+    startDialog.close();
+  }
+
+  function addDraftPlayer() {
+    if (draftPlayerNames.length < MAX_PLAYERS) {
+      draftPlayerNames.push("");
+    }
+  }
+
+  function removeDraftPlayer() {
+    if (draftPlayerNames.length > MIN_PLAYERS) {
+      draftPlayerNames.pop();
+    }
+  }
+
+  function startNewGame(event: SubmitEvent) {
+    event.preventDefault();
+    if (!startDialog) {
+      startGameError = "La fenêtre de démarrage n'est pas disponible.";
+      return;
+    }
+
+    const names = draftPlayerNames.map((name) => name.trim());
+    if (
+      names.length < MIN_PLAYERS ||
+      names.length > MAX_PLAYERS ||
+      names.some((name) => name.length === 0)
+    ) {
+      startGameError = `Entrez un nom pour chacun des ${MIN_PLAYERS} à ${MAX_PLAYERS} joueurs.`;
+      return;
+    }
+
+    players = names.map((name) => ({ name, scores: [null] }));
     rounds = 1;
     currentRound = 0;
     gameOver = false;
@@ -185,6 +260,70 @@
     pageError = "";
     pageStatus = "";
     roundMessage = "";
+    startGameError = "";
+    activeGamePersistenceReady = true;
+    persistActiveGame();
+    startDialog.close();
+  }
+
+  function persistActiveGame() {
+    if (!activeGamePersistenceReady || players.length === 0) return;
+
+    try {
+      if (gameOver) {
+        localStorage.removeItem(ACTIVE_GAME_STORAGE_KEY);
+        return;
+      }
+
+      localStorage.setItem(
+        ACTIVE_GAME_STORAGE_KEY,
+        JSON.stringify({
+          version: 1,
+          players,
+          rounds,
+          currentRound,
+          finisherIndex,
+        }),
+      );
+    } catch (error) {
+      pageError = `Impossible de sauvegarder la partie en cours : ${errorMessage(error)}`;
+    }
+  }
+
+  async function toggleFullscreen() {
+    pageError = "";
+    if (!mainElement) {
+      pageError = "Le tableau n'est pas disponible pour le plein écran.";
+      return;
+    }
+
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await mainElement.requestFullscreen();
+      }
+    } catch (error) {
+      pageError = `Impossible de modifier le mode plein écran : ${errorMessage(error)}`;
+    }
+  }
+
+  function syncFullscreenState() {
+    isFullscreen = document.fullscreenElement === mainElement;
+  }
+
+  function attachStartDialog(element: HTMLDialogElement) {
+    startDialog = element;
+    return () => {
+      startDialog = undefined;
+    };
+  }
+
+  function attachMainElement(element: HTMLElement) {
+    mainElement = element;
+    return () => {
+      mainElement = undefined;
+    };
   }
 
   function createHistoryEntry(
@@ -282,6 +421,24 @@
     }
   }
 
+  function loadActiveGame(): boolean {
+    try {
+      const snapshot = parseActiveGameSnapshot(
+        localStorage.getItem(ACTIVE_GAME_STORAGE_KEY),
+      );
+      if (!snapshot) return true;
+
+      players = snapshot.players;
+      rounds = snapshot.rounds;
+      currentRound = snapshot.currentRound;
+      finisherIndex = snapshot.finisherIndex;
+      return true;
+    } catch (error) {
+      pageError = `Impossible de restaurer la partie en cours : ${errorMessage(error)}`;
+      return false;
+    }
+  }
+
   function parseHistory(value: string | null): GameHistoryEntry[] {
     if (value === null) return [];
 
@@ -335,10 +492,47 @@
   }
 </script>
 
-<main class={["container", { "game-over": gameOver }]}>
-  <header class="header text-center">
-    <h1>📋 Feuille de pointage SkyJo</h1>
-    <p>Suivez vos parties comme un pro !</p>
+<svelte:document onfullscreenchange={syncFullscreenState} />
+
+<main
+  {@attach attachMainElement}
+  class={["container", { "game-over": gameOver }]}
+>
+  <header class="header">
+    <div>
+      <h1>📋 Feuille de pointage SkyJo</h1>
+      <p>Suivez vos parties comme un pro !</p>
+    </div>
+    <button
+      class="btn fullscreen-toggle"
+      onclick={toggleFullscreen}
+      aria-label={isFullscreen
+        ? "Quitter le plein écran"
+        : "Afficher en plein écran"}
+      title={isFullscreen
+        ? "Quitter le plein écran"
+        : "Afficher en plein écran"}
+    >
+      <svg
+        aria-hidden="true"
+        width="24"
+        height="24"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        {#if isFullscreen}
+          <path d="M8 3v5H3M21 8h-5V3M3 16h5v5M16 21v-5h5" />
+        {:else}
+          <path
+            d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"
+          />
+        {/if}
+      </svg>
+    </button>
   </header>
 
   {#if pageError}
@@ -348,134 +542,222 @@
     <p class="message" role="status">{pageStatus}</p>
   {/if}
 
-  <div class="controls">
-    <button
-      class="btn btn-primary"
-      onclick={addPlayer}
-      disabled={gameOver || players.length >= MAX_PLAYERS}
-    >
-      + Joueur
-    </button>
-    <button
-      class="btn btn-secondary"
-      onclick={removePlayer}
-      disabled={gameOver || players.length <= MIN_PLAYERS}
-    >
-      − Joueur
-    </button>
-    <button class="btn btn-success" onclick={endRound} disabled={gameOver}>
-      Fin de manche
-    </button>
-    <button class="btn btn-danger" onclick={resetGame}>Nouvelle partie</button>
-  </div>
-
-  {#if allScoresEntered && !gameOver}
-    <div class="finisher-control">
-      <label for="finisher">Joueur qui a terminé la partie</label>
-      <select id="finisher" bind:value={finisherIndex}>
-        <option value={-1}>Sélectionner un joueur</option>
-        {#each players as player, index (index)}
-          <option value={index}>{player.name}</option>
-        {/each}
-      </select>
+  {#if players.length === 0}
+    <section class="start-prompt" aria-labelledby="start-prompt-title">
+      <h2 id="start-prompt-title">Prêt à jouer ?</h2>
       <p>
-        Si son score de manche est positif et qu'un autre joueur a un score égal
-        ou inférieur, il est doublé. Les scores nuls ou négatifs ne doublent
-        pas.
+        Appuyez sur « Nouvelle partie » pour ajouter les joueurs et commencer.
       </p>
+      <button class="btn btn-success" onclick={openNewGameDialog}>
+        Nouvelle partie
+      </button>
+    </section>
+  {:else}
+    <div class="controls">
+      <button
+        class="btn btn-primary"
+        onclick={addPlayer}
+        disabled={gameOver || players.length >= MAX_PLAYERS}
+      >
+        + Joueur
+      </button>
+      <button
+        class="btn btn-secondary"
+        onclick={removePlayer}
+        disabled={gameOver || players.length <= MIN_PLAYERS}
+      >
+        − Joueur
+      </button>
+      <button class="btn btn-success" onclick={endRound} disabled={gameOver}>
+        Fin de manche
+      </button>
+      <button class="btn btn-danger" onclick={openNewGameDialog}>
+        Nouvelle partie
+      </button>
     </div>
-  {/if}
 
-  {#if roundMessage}
-    <p class="message round-message" role="status">{roundMessage}</p>
-  {/if}
-
-  {#if gameOver}
-    <div class="winner-announcement" role="status">
-      🏆 {winnerNames.join(", ")}
-      {winnerNames.length > 1 ? "remportent" : "remporte"} la partie !
-      {#if doubledPlayerName}
-        <span>Le score de manche de {doubledPlayerName} a été doublé.</span>
-      {/if}
-    </div>
-  {/if}
-
-  <div class="scoresheet">
-    <table class="score-table">
-      <thead>
-        <tr>
-          <th scope="col">Manche</th>
-          {#each players as player, playerIndex (playerIndex)}
-            <th class="player-name" scope="col">
-              <label class="visually-hidden" for="player-name-{playerIndex}">
-                Nom du joueur {playerIndex + 1}
-              </label>
-              <input
-                id="player-name-{playerIndex}"
-                type="text"
-                value={player.name}
-                onfocus={(event) => event.currentTarget.select()}
-                onchange={(event) =>
-                  updatePlayerName(playerIndex, event.currentTarget.value)}
-                disabled={gameOver}
-              />
-            </th>
+    {#if allScoresEntered && !gameOver}
+      <div class="finisher-control">
+        <label for="finisher">Joueur qui a terminé la partie</label>
+        <select
+          id="finisher"
+          value={finisherIndex}
+          onchange={(event) => updateFinisher(event.currentTarget.value)}
+        >
+          <option value={-1}>Sélectionner un joueur</option>
+          {#each players as player, index (index)}
+            <option value={index}>{player.name}</option>
           {/each}
-        </tr>
-      </thead>
-      <tbody>
-        {#each Array.from({ length: rounds }, (_, roundIndex) => roundIndex) as roundIndex (roundIndex)}
-          {@const isEditable = roundIndex === currentRound && !gameOver}
+        </select>
+        <p>
+          Si son score de manche est positif et qu'un autre joueur a un score
+          égal ou inférieur, il est doublé. Les scores nuls ou négatifs ne
+          doublent pas.
+        </p>
+      </div>
+    {/if}
+
+    {#if roundMessage}
+      <p class="message round-message" role="status">{roundMessage}</p>
+    {/if}
+
+    {#if gameOver}
+      <div class="winner-announcement" role="status">
+        🏆 {winnerNames.join(", ")}
+        {winnerNames.length > 1 ? "remportent" : "remporte"} la partie !
+        {#if doubledPlayerName}
+          <span>Le score de manche de {doubledPlayerName} a été doublé.</span>
+        {/if}
+      </div>
+    {/if}
+
+    <div class="scoresheet">
+      <table class="score-table">
+        <thead>
           <tr>
-            <th class="round-header" scope="row">M{roundIndex + 1}</th>
+            <th scope="col">Manche</th>
             {#each players as player, playerIndex (playerIndex)}
-              <td>
+              <th class="player-name" scope="col">
+                <label class="visually-hidden" for="player-name-{playerIndex}">
+                  Nom du joueur {playerIndex + 1}
+                </label>
                 <input
-                  type="number"
-                  step="1"
-                  class={["score-input", { readonly: !isEditable }]}
-                  value={player.scores[roundIndex] ?? ""}
-                  aria-label="Score de {player.name}, manche {roundIndex + 1}"
-                  onfocus={(event) => {
-                    if (isEditable) event.currentTarget.select();
-                  }}
-                  onchange={(event) =>
-                    updateScore(playerIndex, event.currentTarget.value)}
-                  placeholder="—"
-                  readonly={!isEditable}
+                  id="player-name-{playerIndex}"
+                  type="text"
+                  value={player.name}
+                  onfocus={(event) => event.currentTarget.select()}
+                  oninput={(event) =>
+                    updatePlayerName(playerIndex, event.currentTarget.value)}
+                  onchange={() => normalizePlayerName(playerIndex)}
+                  disabled={gameOver}
                 />
-              </td>
+              </th>
             {/each}
           </tr>
-        {/each}
-        <tr>
-          <th class="total-column" scope="row">Total</th>
-          {#each totals as total, index (index)}
-            <td class="total-column">{total}</td>
+        </thead>
+        <tbody>
+          {#each Array.from({ length: rounds }, (_, roundIndex) => roundIndex) as roundIndex (roundIndex)}
+            {@const isEditable = roundIndex === currentRound && !gameOver}
+            <tr>
+              <th class="round-header" scope="row">M{roundIndex + 1}</th>
+              {#each players as player, playerIndex (playerIndex)}
+                <td>
+                  <input
+                    type="number"
+                    step="1"
+                    class={["score-input", { readonly: !isEditable }]}
+                    value={player.scores[roundIndex] ?? ""}
+                    aria-label="Score de {player.name}, manche {roundIndex + 1}"
+                    onfocus={(event) => {
+                      if (isEditable) event.currentTarget.select();
+                    }}
+                    oninput={(event) =>
+                      updateScore(playerIndex, event.currentTarget.value)}
+                    placeholder="—"
+                    readonly={!isEditable}
+                  />
+                </td>
+              {/each}
+            </tr>
           {/each}
-        </tr>
-      </tbody>
-    </table>
-  </div>
+          <tr>
+            <th class="total-column" scope="row">Total</th>
+            {#each totals as total, index (index)}
+              <td class="total-column">{total}</td>
+            {/each}
+          </tr>
+        </tbody>
+      </table>
+    </div>
 
-  <div class="stats">
-    <div class="stat-item">
-      <div class="stat-value">{rounds}</div>
-      <div class="stat-label">Manches</div>
+    <div class="stats">
+      <div class="stat-item">
+        <div class="stat-value">{rounds}</div>
+        <div class="stat-label">Manches</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-value">{players.length}</div>
+        <div class="stat-label">Joueurs</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-value">{hasScores ? players[leader].name : "—"}</div>
+        <div class="stat-label">En tête</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-value">{hasScores ? totals[leader] : "—"}</div>
+        <div class="stat-label">Meilleur score</div>
+      </div>
     </div>
-    <div class="stat-item">
-      <div class="stat-value">{players.length}</div>
-      <div class="stat-label">Joueurs</div>
-    </div>
-    <div class="stat-item">
-      <div class="stat-value">{hasScores ? players[leader].name : "—"}</div>
-      <div class="stat-label">En tête</div>
-    </div>
-    <div class="stat-item">
-      <div class="stat-value">{hasScores ? totals[leader] : "—"}</div>
-      <div class="stat-label">Meilleur score</div>
-    </div>
-  </div>
+  {/if}
+
+  <dialog
+    {@attach attachStartDialog}
+    class="start-dialog"
+    aria-labelledby="start-dialog-title"
+    aria-describedby="start-dialog-description"
+  >
+    <form onsubmit={startNewGame}>
+      <h2 id="start-dialog-title">Nouvelle partie</h2>
+      <p id="start-dialog-description">
+        Entrez le nom de chaque joueur (de {MIN_PLAYERS} à {MAX_PLAYERS}).
+      </p>
+      {#if players.length > 0}
+        <p class="dialog-warning">
+          {gameOver
+            ? "La partie terminée restera dans votre historique."
+            : "La partie en cours sera abandonnée."}
+        </p>
+      {/if}
+      <div class="player-name-fields">
+        {#each Array.from({ length: draftPlayerNames.length }, (_, index) => index) as index (index)}
+          <div class="player-name-field">
+            <label for="draft-player-{index}">Nom du joueur {index + 1}</label>
+            <input
+              id="draft-player-{index}"
+              type="text"
+              bind:value={draftPlayerNames[index]}
+              autocomplete="off"
+              required
+              maxlength="40"
+            />
+          </div>
+        {/each}
+      </div>
+      {#if startGameError}
+        <p class="message message-error" role="alert">{startGameError}</p>
+      {/if}
+      <div class="dialog-controls">
+        <button
+          class="btn btn-secondary"
+          type="button"
+          onclick={removeDraftPlayer}
+          disabled={draftPlayerNames.length <= MIN_PLAYERS}
+        >
+          − Joueur
+        </button>
+        <button
+          class="btn btn-primary"
+          type="button"
+          onclick={addDraftPlayer}
+          disabled={draftPlayerNames.length >= MAX_PLAYERS}
+        >
+          + Joueur
+        </button>
+      </div>
+      <div class="dialog-actions">
+        <button
+          class="btn btn-secondary"
+          type="button"
+          onclick={closeNewGameDialog}
+        >
+          Annuler
+        </button>
+        <button class="btn btn-success" type="submit">
+          Démarrer la partie
+        </button>
+      </div>
+    </form>
+  </dialog>
 
   <section class="history-section" aria-labelledby="history-title">
     <div class="section-heading">
@@ -517,7 +799,7 @@
 
   :global(body) {
     margin: 0;
-    padding: 10px;
+    padding: 0;
     min-height: 100vh;
     color: #333;
     font-family:
@@ -526,15 +808,18 @@
   }
 
   .container {
-    max-width: 900px;
-    margin: 0 auto;
+    width: 100%;
+    max-width: none;
+    min-height: 100vh;
     overflow: hidden;
-    border-radius: 15px;
     background: white;
-    box-shadow: 0 10px 30px rgb(0 0 0 / 10%);
   }
 
   .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
     padding: 20px;
     color: white;
     background: linear-gradient(135deg, #4caf50, #45a049);
@@ -544,6 +829,123 @@
     margin: 0 0 8px;
     font-size: 2.2em;
     text-shadow: 0 2px 4px rgb(0 0 0 / 30%);
+  }
+
+  .header p {
+    margin: 0;
+  }
+
+  .header .fullscreen-toggle {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    padding: 8px;
+    flex-shrink: 0;
+    background: #256d36;
+  }
+
+  .container:fullscreen {
+    width: 100vw;
+    min-height: 100vh;
+    overflow: auto;
+    background: white;
+  }
+
+  .start-prompt {
+    display: grid;
+    justify-items: center;
+    gap: 12px;
+    padding: 64px 20px;
+    text-align: center;
+  }
+
+  .start-prompt h2,
+  .start-prompt p {
+    margin: 0;
+  }
+
+  .start-prompt h2 {
+    font-size: 1.8em;
+  }
+
+  .start-prompt p {
+    max-width: 36rem;
+    color: #495057;
+  }
+
+  .start-dialog {
+    position: fixed;
+    inset: 0;
+    width: min(560px, calc(100vw - 32px));
+    max-height: calc(100vh - 32px);
+    margin: auto;
+    padding: 24px;
+    overflow-y: auto;
+    border: 0;
+    border-radius: 12px;
+    color: #212529;
+    box-shadow: 0 12px 40px rgb(0 0 0 / 25%);
+  }
+
+  .start-dialog::backdrop {
+    background: rgb(15 23 42 / 65%);
+  }
+
+  .start-dialog h2 {
+    margin: 0 0 8px;
+  }
+
+  .start-dialog form > p {
+    margin: 0 0 16px;
+  }
+
+  .start-dialog .dialog-warning {
+    padding: 12px;
+    border-radius: 6px;
+    background: #fff3cd;
+  }
+
+  .player-name-fields {
+    display: grid;
+    gap: 12px;
+  }
+
+  .player-name-field {
+    display: grid;
+    gap: 6px;
+  }
+
+  .player-name-field label {
+    font-weight: 600;
+  }
+
+  .player-name-field input {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 10px;
+    border: 1px solid #adb5bd;
+    border-radius: 6px;
+    font: inherit;
+  }
+
+  .player-name-field input:focus-visible,
+  .btn:focus-visible {
+    outline: 3px solid #ffc107;
+    outline-offset: 2px;
+  }
+
+  .dialog-controls,
+  .dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 16px;
+  }
+
+  .dialog-actions {
+    justify-content: flex-end;
+    padding-top: 16px;
+    border-top: 1px solid #dee2e6;
   }
 
   .history-section {
@@ -583,6 +985,7 @@
   }
 
   .btn {
+    min-height: 44px;
     padding: 10px 18px;
     border: 0;
     border-radius: 8px;
@@ -837,8 +1240,18 @@
   }
 
   @media (max-width: 768px) {
+    .header {
+      align-items: stretch;
+      flex-direction: column;
+      gap: 12px;
+    }
+
     .header h1 {
       font-size: 1.8em;
+    }
+
+    .header .fullscreen-toggle {
+      align-self: flex-end;
     }
 
     .controls {
@@ -848,6 +1261,10 @@
 
     .btn {
       width: 100%;
+    }
+
+    .dialog-actions {
+      flex-direction: column-reverse;
     }
 
     .score-table {
