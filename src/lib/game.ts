@@ -31,6 +31,77 @@ export interface RoundResult {
   doubledPlayerIndex: number | null;
 }
 
+export interface ActiveGameSnapshot {
+  players: Player[];
+  rounds: number;
+  currentRound: number;
+  finisherIndex: number;
+}
+
+export function parseActiveGameSnapshot(
+  value: string | null,
+): ActiveGameSnapshot | null {
+  if (value === null) return null;
+
+  const parsed: unknown = JSON.parse(value);
+  if (typeof parsed !== "object" || parsed === null) {
+    throw new Error("Les données de la partie en cours ne sont pas valides.");
+  }
+
+  const snapshot = parsed as Record<string, unknown>;
+  const {
+    players: savedPlayers,
+    rounds,
+    currentRound,
+    finisherIndex,
+  } = snapshot;
+  if (
+    snapshot.version !== 1 ||
+    typeof rounds !== "number" ||
+    !Number.isSafeInteger(rounds) ||
+    rounds < 1 ||
+    typeof currentRound !== "number" ||
+    !Number.isSafeInteger(currentRound) ||
+    currentRound !== rounds - 1 ||
+    typeof finisherIndex !== "number" ||
+    !Number.isSafeInteger(finisherIndex) ||
+    !Array.isArray(savedPlayers) ||
+    savedPlayers.length < MIN_PLAYERS ||
+    savedPlayers.length > MAX_PLAYERS
+  ) {
+    throw new Error("Les données de la partie en cours ne sont pas valides.");
+  }
+
+  const players: Player[] = [];
+  for (const candidate of savedPlayers) {
+    if (!isSavedPlayer(candidate, rounds)) {
+      throw new Error("Les données de la partie en cours ne sont pas valides.");
+    }
+    players.push(candidate);
+  }
+
+  if (finisherIndex < -1 || finisherIndex >= players.length) {
+    throw new Error("Les données de la partie en cours ne sont pas valides.");
+  }
+
+  return { players, rounds, currentRound, finisherIndex };
+}
+
+function isSavedPlayer(value: unknown, rounds: number): value is Player {
+  if (typeof value !== "object" || value === null) return false;
+  const player = value as Record<string, unknown>;
+  return (
+    typeof player.name === "string" &&
+    Array.isArray(player.scores) &&
+    player.scores.length === rounds &&
+    player.scores.every(
+      (score) =>
+        score === null ||
+        (typeof score === "number" && Number.isSafeInteger(score)),
+    )
+  );
+}
+
 export function getTotals(players: Player[]): number[] {
   return players.map((player) =>
     player.scores.reduce<number>((total, score) => total + (score ?? 0), 0),
