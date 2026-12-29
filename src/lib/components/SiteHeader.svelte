@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { resolve } from "$app/paths";
   import type { User } from "@supabase/supabase-js";
-  import { createSupabaseClient } from "$lib/supabase";
+  import { createSupabaseClient } from "#lib/supabase.ts";
 
   let currentUser = $state<User | null>(null);
 

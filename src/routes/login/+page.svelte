@@ -2,12 +2,12 @@
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import AuthCard from "$lib/components/AuthCard.svelte";
-  import AuthField from "$lib/components/AuthField.svelte";
-  import AuthLoading from "$lib/components/AuthLoading.svelte";
-  import AuthMessage from "$lib/components/AuthMessage.svelte";
-  import AuthSubmitButton from "$lib/components/AuthSubmitButton.svelte";
-  import { createSupabaseClient } from "$lib/supabase";
+  import AuthCard from "#lib/components/AuthCard.svelte";
+  import AuthField from "#lib/components/AuthField.svelte";
+  import AuthLoading from "#lib/components/AuthLoading.svelte";
+  import AuthMessage from "#lib/components/AuthMessage.svelte";
+  import AuthSubmitButton from "#lib/components/AuthSubmitButton.svelte";
+  import { createSupabaseClient } from "#lib/supabase.ts";
   import type { SupabaseClient } from "@supabase/supabase-js";
 
   let supabase = $state<SupabaseClient | null>(null);
@@ -30,18 +30,17 @@
     void client.auth
       .getSession()
       .then(({ data, error }) => {
-        if (cancelled) return;
-        if (error) throw error;
-        if (data.session) void goto(resolve("/account"));
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          errorMessage = `Impossible de vérifier la session : ${getErrorMessage(error)}`;
-        }
+      if (cancelled) return;
+      if (error) throw error;
+      if (data.session) void goto(resolve('account'));
+    }).catch((error: unknown) => {
+      if (!cancelled) {
+        errorMessage = `Impossible de vérifier la session : ${getErrorMessage(error)}`;
+      }
       })
       .finally(() => {
-        if (!cancelled) initializing = false;
-      });
+      if (!cancelled) initializing = false;
+    });
 
     return () => {
       cancelled = true;
@@ -60,8 +59,8 @@
         password,
       });
       if (error) throw error;
-      await goto(resolve("/account"));
-    } catch (error) {
+      await goto(resolve('account'));
+    } catch(error) {
       errorMessage = `Échec de la connexion : ${getErrorMessage(error)}`;
     } finally {
       busy = false;
@@ -120,7 +119,7 @@
       {/if}
 
       <AuthSubmitButton
-        {busy}
+        busy={busy}
         label="Se connecter"
         busyLabel="Connexion en cours…"
       />
@@ -131,17 +130,13 @@
         Vous n’avez pas de compte ?
         <a
           class="inline-flex min-h-11 items-center px-1 font-semibold text-indigo-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
-          href={resolve("/register")}
-        >
-          Créer un compte
-        </a>
+          href={resolve('register')}
+        >Créer un compte</a>
       </p>
       <a
         class="mx-auto inline-flex min-h-11 items-center px-1 font-semibold text-indigo-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
-        href={resolve("/forgot-password")}
-      >
-        Mot de passe oublié ?
-      </a>
+        href={resolve('forgot-password')}
+      >Mot de passe oublié ?</a>
     </div>
   </AuthCard>
 {/if}

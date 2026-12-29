@@ -2,10 +2,10 @@
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import AuthCard from "$lib/components/AuthCard.svelte";
-  import AuthMessage from "$lib/components/AuthMessage.svelte";
-  import AuthLoading from "$lib/components/AuthLoading.svelte";
-  import { createSupabaseClient } from "$lib/supabase";
+  import AuthCard from "#lib/components/AuthCard.svelte";
+  import AuthMessage from "#lib/components/AuthMessage.svelte";
+  import AuthLoading from "#lib/components/AuthLoading.svelte";
+  import { createSupabaseClient } from "#lib/supabase.ts";
   import type { User } from "@supabase/supabase-js";
   import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -29,22 +29,22 @@
     void client.auth
       .getSession()
       .then(({ data, error }) => {
-        if (cancelled) return;
-        if (error) throw error;
-        if (!data.session) {
-          void goto(resolve("/login"));
-          return;
-        }
-        currentUser = data.session.user;
+      if (cancelled) return;
+      if (error) throw error;
+      if (!data.session) {
+        void goto(resolve('login'));
+        return;
+      }
+      currentUser = data.session.user;
       })
       .catch((error: unknown) => {
-        if (!cancelled) {
-          errorMessage = `Impossible de vérifier la session : ${getErrorMessage(error)}`;
-        }
+      if (!cancelled) {
+        errorMessage = `Impossible de vérifier la session : ${getErrorMessage(error)}`;
+      }
       })
       .finally(() => {
-        if (!cancelled) initializing = false;
-      });
+      if (!cancelled) initializing = false;
+    });
 
     return () => {
       cancelled = true;

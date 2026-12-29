@@ -10,8 +10,8 @@
     type GameHistoryEntry,
     type GamePlayerSummary,
     type Player,
-  } from "$lib/game";
-  import { createSupabaseClient } from "$lib/supabase";
+  } from "#lib/game.ts";
+  import { createSupabaseClient } from "#lib/supabase.ts";
   import type { SupabaseClient } from "@supabase/supabase-js";
 
   const HISTORY_STORAGE_KEY = "skyjo-game-history";
@@ -167,6 +167,10 @@
     players[playerIndex].name =
       players[playerIndex].name.trim() || `Joueur ${playerIndex + 1}`;
     persistActiveGame();
+  }
+
+  function canEditRound(roundIndex: number) {
+    return roundIndex === currentRound && !gameOver;
   }
 
   function updateScore(playerIndex: number, value: string) {
@@ -637,7 +641,6 @@
         </thead>
         <tbody>
           {#each Array.from({ length: rounds }, (_, roundIndex) => roundIndex) as roundIndex (roundIndex)}
-            {@const isEditable = roundIndex === currentRound && !gameOver}
             <tr>
               <th class="round-header" scope="row">M{roundIndex + 1}</th>
               {#each players as player, playerIndex (playerIndex)}
@@ -645,16 +648,16 @@
                   <input
                     type="number"
                     step="1"
-                    class={["score-input", { readonly: !isEditable }]}
+                    class={["score-input", { readonly: !canEditRound(roundIndex) }]}
                     value={player.scores[roundIndex] ?? ""}
                     aria-label="Score de {player.name}, manche {roundIndex + 1}"
                     onfocus={(event) => {
-                      if (isEditable) event.currentTarget.select();
+                      if (canEditRound(roundIndex)) event.currentTarget.select();
                     }}
                     oninput={(event) =>
                       updateScore(playerIndex, event.currentTarget.value)}
                     placeholder="—"
-                    readonly={!isEditable}
+                      readonly={!canEditRound(roundIndex)}
                   />
                 </td>
               {/each}

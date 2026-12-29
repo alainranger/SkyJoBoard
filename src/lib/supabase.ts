@@ -1,4 +1,4 @@
-import { env } from "$env/dynamic/public";
+import { PUBLIC_SUPABASE_URL, PUBLIC_SUPABASE_ANON_KEY } from "$app/env/public";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { GamePlayerSummary } from "./game";
 
@@ -37,8 +37,8 @@ export function createSupabaseClient(): SupabaseClient<Database> | null {
     return supabaseClient;
   }
 
-  const url = env.PUBLIC_SUPABASE_URL;
-  const anonKey = env.PUBLIC_SUPABASE_ANON_KEY;
+  const url = PUBLIC_SUPABASE_URL;
+  const anonKey = PUBLIC_SUPABASE_ANON_KEY;
 
   if (!url || !anonKey) {
     supabaseClient = null;
