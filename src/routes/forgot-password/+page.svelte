@@ -2,12 +2,12 @@
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import AuthCard from "$lib/components/AuthCard.svelte";
-  import AuthField from "$lib/components/AuthField.svelte";
-  import AuthLoading from "$lib/components/AuthLoading.svelte";
-  import AuthMessage from "$lib/components/AuthMessage.svelte";
-  import AuthSubmitButton from "$lib/components/AuthSubmitButton.svelte";
-  import { createSupabaseClient } from "$lib/supabase";
+  import AuthCard from "#lib/components/AuthCard.svelte";
+  import AuthField from "#lib/components/AuthField.svelte";
+  import AuthLoading from "#lib/components/AuthLoading.svelte";
+  import AuthMessage from "#lib/components/AuthMessage.svelte";
+  import AuthSubmitButton from "#lib/components/AuthSubmitButton.svelte";
+  import { createSupabaseClient } from "#lib/supabase.ts";
   import type { SupabaseClient } from "@supabase/supabase-js";
 
   let supabase = $state<SupabaseClient | null>(null);
@@ -44,25 +44,25 @@
         if (cancelled) return;
         if (error) throw error;
 
-        if (recoveryRequested) {
-          if (data.session) {
-            recoveryMode = true;
-          } else {
+      if (recoveryRequested) {
+        if (data.session) {
+          recoveryMode = true;
+        } else {
             errorMessage =
               "Le lien de réinitialisation est invalide ou expiré. Demandez-en un nouveau.";
-          }
-        } else if (data.session) {
-          void goto(resolve("/account"));
         }
+      } else if (data.session) {
+        void goto(resolve('account'));
+      }
       })
       .catch((error: unknown) => {
-        if (!cancelled) {
-          errorMessage = `Impossible de vérifier la session : ${getErrorMessage(error)}`;
-        }
+      if (!cancelled) {
+        errorMessage = `Impossible de vérifier la session : ${getErrorMessage(error)}`;
+      }
       })
       .finally(() => {
-        if (!cancelled) initializing = false;
-      });
+      if (!cancelled) initializing = false;
+    });
 
     return () => {
       cancelled = true;
@@ -78,14 +78,9 @@
     errorMessage = "";
     statusMessage = "";
     try {
-      const redirectTo = new URL(
-        `${resolve("/forgot-password")}?update=1`,
-        window.location.origin,
-      ).toString();
-      const { error } = await supabase.auth.resetPasswordForEmail(
-        email.trim(),
-        { redirectTo },
-      );
+      const redirectTo = new URL(`${resolve('forgot-password')}?update=1`, window.location.origin).toString();
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+
       if (error) throw error;
 
       email = "";
@@ -111,8 +106,8 @@
       });
       if (error) throw error;
 
-      await goto(resolve("/account"));
-    } catch (error) {
+      await goto(resolve('account'));
+    } catch(error) {
       errorMessage = `Échec de la mise à jour du mot de passe : ${getErrorMessage(error)}`;
     } finally {
       busy = false;
@@ -168,7 +163,7 @@
         {/if}
 
         <AuthSubmitButton
-          {busy}
+          busy={busy}
           label="Mettre à jour le mot de passe"
           busyLabel="Mise à jour en cours…"
         />
@@ -192,7 +187,7 @@
         {/if}
 
         <AuthSubmitButton
-          {busy}
+          busy={busy}
           label="Envoyer le lien"
           busyLabel="Envoi en cours…"
         />
@@ -202,10 +197,8 @@
     <p class="mt-6 text-center text-sm text-slate-600">
       <a
         class="inline-flex min-h-11 items-center px-1 font-semibold text-indigo-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
-        href={resolve("/login")}
-      >
-        Retour à la connexion
-      </a>
+        href={resolve('login')}
+      >Retour à la connexion</a>
     </p>
   </AuthCard>
 {/if}

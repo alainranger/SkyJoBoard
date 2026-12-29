@@ -2,12 +2,12 @@
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import AuthCard from "$lib/components/AuthCard.svelte";
-  import AuthField from "$lib/components/AuthField.svelte";
-  import AuthLoading from "$lib/components/AuthLoading.svelte";
-  import AuthMessage from "$lib/components/AuthMessage.svelte";
-  import AuthSubmitButton from "$lib/components/AuthSubmitButton.svelte";
-  import { createSupabaseClient } from "$lib/supabase";
+  import AuthCard from "#lib/components/AuthCard.svelte";
+  import AuthField from "#lib/components/AuthField.svelte";
+  import AuthLoading from "#lib/components/AuthLoading.svelte";
+  import AuthMessage from "#lib/components/AuthMessage.svelte";
+  import AuthSubmitButton from "#lib/components/AuthSubmitButton.svelte";
+  import { createSupabaseClient } from "#lib/supabase.ts";
   import type { SupabaseClient } from "@supabase/supabase-js";
 
   let supabase = $state<SupabaseClient | null>(null);
@@ -31,18 +31,17 @@
     void client.auth
       .getSession()
       .then(({ data, error }) => {
-        if (cancelled) return;
-        if (error) throw error;
-        if (data.session) void goto(resolve("/account"));
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          errorMessage = `Impossible de vérifier la session : ${getErrorMessage(error)}`;
-        }
+      if (cancelled) return;
+      if (error) throw error;
+      if (data.session) void goto(resolve('account'));
+    }).catch((error: unknown) => {
+      if (!cancelled) {
+        errorMessage = `Impossible de vérifier la session : ${getErrorMessage(error)}`;
+      }
       })
       .finally(() => {
-        if (!cancelled) initializing = false;
-      });
+      if (!cancelled) initializing = false;
+    });
 
     return () => {
       cancelled = true;
@@ -64,7 +63,7 @@
       if (error) throw error;
 
       if (data.session) {
-        await goto(resolve("/account"));
+        await goto(resolve('account'));
       } else {
         statusMessage =
           "Compte créé. Confirmez votre adresse courriel à partir du message reçu.";
@@ -134,7 +133,7 @@
       {/if}
 
       <AuthSubmitButton
-        {busy}
+        busy={busy}
         label="Créer un compte"
         busyLabel="Création en cours…"
       />
@@ -144,10 +143,8 @@
       Vous avez déjà un compte ?
       <a
         class="inline-flex min-h-11 items-center px-1 font-semibold text-indigo-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
-        href={resolve("/login")}
-      >
-        Se connecter
-      </a>
+        href={resolve('login')}
+      >Se connecter</a>
     </p>
   </AuthCard>
 {/if}
